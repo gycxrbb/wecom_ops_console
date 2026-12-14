@@ -52,6 +52,14 @@
             />
           </el-select>
           <el-checkbox v-model="config.includeLastWeekBreakdown" size="small">上周积分明细</el-checkbox>
+          <label>跨群标题</label>
+          <el-input
+            v-model="globalTitle"
+            size="small"
+            style="width: 260px"
+            placeholder="🏆 首钢减重项目 — 跨群总排行"
+            clearable
+          />
         </div>
       </div>
 
@@ -252,6 +260,7 @@ const config = ref({
 })
 
 const insightScenes = ref<Array<{key: string; label: string}>>([])
+const globalTitle = ref('')
 
 // ── 全选逻辑 ──
 const isAllChecked = computed(() => crmGroups.value.length > 0 && checkedGroupIds.value.size === crmGroups.value.length)
@@ -330,6 +339,7 @@ const generateGlobalRanking = async () => {
       crm_group_ids: allIds,
       top_n: 10,
       speech_style: config.value.speechStyle,
+      title: globalTitle.value.trim(),
     }, { timeout: 120000 })
 
     if (!res.ok || !res.data) {
@@ -340,7 +350,7 @@ const generateGlobalRanking = async () => {
     const data = res.data
     const batchItems = [{
       id: -1,
-      title: '🏆 首钢减重项目 — 跨群总排行',
+      title: data.title || globalTitle.value.trim() || '🏆 首钢减重项目 — 跨群总排行',
       msg_type: 'markdown',
       description: `覆盖 ${data.group_count} 个社群，${data.member_count} 位活跃成员`,
       contentJson: data.content_json,

@@ -14,6 +14,7 @@ from ..database import SessionLocal
 from ..models import Group, Message, MessageLog
 from ..models_auto_ranking import AutoRankingConfig
 from ..services.crm_points_ranking import preview_ranking_batch
+from ..services.crm_global_ranking import generate_global_overview
 from ..services.crm_group_directory import fetch_crm_group_names
 from ..services.wecom import WeComService
 from ..routers.api import resolve_group_webhook
@@ -55,6 +56,51 @@ def _should_skip(cfg: AutoRankingConfig, today: date) -> bool:
     return False
 
 
+def _generate_ranking_items(
+    cfg: AutoRankingConfig,
+    crm_group_ids: list[int],
+    today: date,
+) -> tuple[list[dict], str]:
+    """按配置生成排行消息列表，返回 (items, error)。"""
+    crm_group_names = fetch_crm_group_names(crm_group_ids)
+    if cfg.rank_metric == 'global_ranking':
+        overview = generate_global_overview(
+            crm_group_ids=crm_group_ids,
+            crm_group_names=crm_group_names,
+            top_n=10,
+            speech_style=cfg.speech_style or 'professional',
+            title=cfg.global_title or '',
+        )
+        if not overview:
+            return [], '无有效跨群积分数据'
+        return [{
+            'msg_type': overview.get('msg_type', 'markdown'),
+            'content_json': overview['content_json'],
+            'skipped': False,
+        }], ''
+
+    must_keys = _load_json(cfg.must_scene_keys_json, ['top_leader', 'top_six'])
+    pool = _load_json(cfg.extra_scene_pool_json, [])
+    scenes = _select_scenes(must_keys, pool, cfg.scene_count or 3)
+    include_breakdown = bool(cfg.include_breakdown_on_monday) and today.weekday() == 0
+    _log.info(
+        '自动排行 %s: groups=%d scenes=%s breakdown=%s',
+        cfg.name, len(crm_group_ids), scenes, include_breakdown,
+    )
+    result = preview_ranking_batch(
+        crm_group_ids=crm_group_ids,
+        crm_group_names=crm_group_names,
+        top_n=50,
+        rank_metric=cfg.rank_metric or 'current_points',
+        include_week_month=True,
+        speech_style=cfg.speech_style or 'professional',
+        skip_empty_groups=True,
+        enabled_scenes=scenes or None,
+        include_last_week_breakdown=include_breakdown,
+    )
+    return result.get('items', []), ''
+
+
 async def execute_auto_ranking(cfg: AutoRankingConfig) -> dict:
     """执行一次自动排行推送。返回 {sent, skipped, failed, error}。"""
     now = datetime.now(_tz)
@@ -84,39 +130,15 @@ async def execute_auto_ranking(cfg: AutoRankingConfig) -> dict:
     if not crm_group_ids:
         return {'sent': 0, 'skipped': 0, 'error': '无CRM群配置'}
 
-    # 选场景
-    must_keys = _load_json(cfg.must_scene_keys_json, ['top_leader', 'top_six'])
-    pool = _load_json(cfg.extra_scene_pool_json, [])
-    scenes = _select_scenes(must_keys, pool, cfg.scene_count or 3)
-
-    # 周一是否开启 breakdown
-    is_monday = today.weekday() == 0
-    include_breakdown = bool(cfg.include_breakdown_on_monday) and is_monday
-
-    _log.info(
-        '自动排行 %s: groups=%d scenes=%s breakdown=%s',
-        cfg.name, len(crm_group_ids), scenes, include_breakdown,
-    )
-
     # 生成排行消息
     try:
-        crm_group_names = fetch_crm_group_names(crm_group_ids)
-        result = preview_ranking_batch(
-            crm_group_ids=crm_group_ids,
-            crm_group_names=crm_group_names,
-            top_n=50,
-            rank_metric=cfg.rank_metric or 'current_points',
-            include_week_month=True,
-            speech_style=cfg.speech_style or 'professional',
-            skip_empty_groups=True,
-            enabled_scenes=scenes or None,
-            include_last_week_breakdown=include_breakdown,
-        )
+        items, gen_error = _generate_ranking_items(cfg, crm_group_ids, today)
     except Exception as exc:
         _log.exception('自动排行 %s: 生成消息失败', cfg.name)
         return {'sent': 0, 'skipped': 0, 'error': str(exc)}
 
-    items = result.get('items', [])
+    if gen_error:
+        return {'sent': 0, 'skipped': 0, 'error': gen_error}
     if not items:
         return {'sent': 0, 'skipped': 0, 'error': '无有效排行消息'}
 

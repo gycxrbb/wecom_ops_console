@@ -19,12 +19,20 @@
       <el-table-column label="CRM 群" min-width="100" align="center">
         <template #default="{ row }">{{ row.crm_group_ids?.length || 0 }} 个</template>
       </el-table-column>
+      <el-table-column label="排名方式" min-width="110" align="center">
+        <template #default="{ row }">
+          <el-tag size="small" :type="row.rank_metric === 'global_ranking' ? 'warning' : 'info'">
+            {{ rankMetricLabel(row.rank_metric) }}
+          </el-tag>
+        </template>
+      </el-table-column>
       <el-table-column label="目标群" min-width="120">
         <template #default="{ row }">{{ localGroupName(row.target_local_group_id) }}</template>
       </el-table-column>
       <el-table-column label="必选场景" min-width="140">
         <template #default="{ row }">
-          <el-tag v-for="k in row.must_scene_keys" :key="k" size="small" class="scene-tag">{{ sceneLabel(k) }}</el-tag>
+          <span v-if="row.rank_metric === 'global_ranking'" style="color: var(--text-muted)">跨群 PK 话术</span>
+          <el-tag v-else v-for="k in row.must_scene_keys" :key="k" size="small" class="scene-tag">{{ sceneLabel(k) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="推送时间" width="90" align="center">
@@ -98,23 +106,26 @@
           <el-time-picker v-model="form.push_time" format="HH:mm" placeholder="选择推送时间" style="width: 200px" />
         </el-form-item>
 
-        <el-form-item label="必选场景" required>
-          <el-checkbox-group v-model="form.must_scene_keys">
-            <el-checkbox v-for="s in insightScenes" :key="s.key" :value="s.key">{{ s.label }}</el-checkbox>
-          </el-checkbox-group>
-          <div class="form-tip">每次推送必须包含这些场景</div>
+        <el-form-item label="排名方式" required>
+          <el-select v-model="form.rank_metric" style="width: 100%">
+            <el-option label="总积分排名（每群一条）" value="current_points" />
+            <el-option label="当月积分排名（每群一条，按群 30 天周期）" value="custom_month_points" />
+            <el-option label="跨群总排行（多群合并一条：个人 TOP10 + 社群 PK）" value="global_ranking" />
+          </el-select>
+          <div v-if="isGlobalRanking" class="form-tip">
+            按当前总积分汇总所选群，生成一条跨群消息推送到目标群；仅统计总积分大于 0 的成员。
+          </div>
         </el-form-item>
 
-        <el-form-item label="可选场景池">
-          <el-checkbox-group v-model="form.extra_scene_pool">
-            <el-checkbox v-for="s in insightScenes" :key="s.key" :value="s.key">{{ s.label }}</el-checkbox>
-          </el-checkbox-group>
-          <div class="form-tip">从中随机补充场景，凑齐总场景数</div>
-        </el-form-item>
-
-        <el-form-item label="场景总数">
-          <el-input-number v-model="form.scene_count" :min="1" :max="6" />
-          <span class="form-tip" style="margin-left: 8px">必选 + 随机补齐到此数量</span>
+        <el-form-item v-if="isGlobalRanking" label="跨群标题">
+          <el-input
+            v-model="form.global_title"
+            maxlength="128"
+            show-word-limit
+            clearable
+            placeholder="🏆 首钢减重项目 — 跨群总排行"
+          />
+          <div class="form-tip">留空则使用默认标题，可同时作为消息首行标题</div>
         </el-form-item>
 
         <el-form-item label="话术风格">
@@ -125,16 +136,30 @@
           </el-select>
         </el-form-item>
 
-        <el-form-item label="排名方式">
-          <el-select v-model="form.rank_metric" style="width: 100%">
-            <el-option label="总积分排名" value="current_points" />
-            <el-option label="当月积分排名" value="custom_month_points" />
-          </el-select>
-        </el-form-item>
+        <template v-if="!isGlobalRanking">
+          <el-form-item label="必选场景" required>
+            <el-checkbox-group v-model="form.must_scene_keys">
+              <el-checkbox v-for="s in insightScenes" :key="s.key" :value="s.key">{{ s.label }}</el-checkbox>
+            </el-checkbox-group>
+            <div class="form-tip">每次推送必须包含这些场景</div>
+          </el-form-item>
 
-        <el-form-item label="周一明细">
-          <el-switch v-model="form.include_breakdown_on_monday" active-text="周一自动开启上周积分明细" />
-        </el-form-item>
+          <el-form-item label="可选场景池">
+            <el-checkbox-group v-model="form.extra_scene_pool">
+              <el-checkbox v-for="s in insightScenes" :key="s.key" :value="s.key">{{ s.label }}</el-checkbox>
+            </el-checkbox-group>
+            <div class="form-tip">从中随机补充场景，凑齐总场景数</div>
+          </el-form-item>
+
+          <el-form-item label="场景总数">
+            <el-input-number v-model="form.scene_count" :min="1" :max="6" />
+            <span class="form-tip" style="margin-left: 8px">必选 + 随机补齐到此数量</span>
+          </el-form-item>
+
+          <el-form-item label="周一明细">
+            <el-switch v-model="form.include_breakdown_on_monday" active-text="周一自动开启上周积分明细" />
+          </el-form-item>
+        </template>
 
         <el-form-item label="跳过周末">
           <el-switch v-model="form.skip_weekends" />
@@ -189,6 +214,7 @@ interface Config {
   scene_count: number
   speech_style: string
   rank_metric: string
+  global_title: string
   include_breakdown_on_monday: boolean
   skip_weekends: boolean
   skip_dates: string[]
@@ -234,6 +260,7 @@ const form = reactive({
   scene_count: 3,
   speech_style: 'professional',
   rank_metric: 'current_points',
+  global_title: '',
   include_breakdown_on_monday: true,
   skip_weekends: false,
   skip_dates: [] as string[],
@@ -250,6 +277,15 @@ const isAllCrmSelected = computed(() => {
   return filteredCrmGroups.value.every(g => form.crm_group_ids.includes(g.crm_group_id))
 })
 
+const isGlobalRanking = computed(() => form.rank_metric === 'global_ranking')
+
+const RANK_METRIC_LABELS: Record<string, string> = {
+  current_points: '总积分排名',
+  custom_month_points: '当月积分',
+  global_ranking: '跨群总排行',
+}
+
+const rankMetricLabel = (metric: string) => RANK_METRIC_LABELS[metric] || metric || '总积分排名'
 const sceneLabel = (key: string) => insightScenes.value.find(s => s.key === key)?.label || key
 const localGroupName = (id: number) => localGroups.value.find(g => g.id === id)?.name || `群 #${id}`
 
@@ -343,6 +379,7 @@ const openDialog = (row?: Config) => {
     form.scene_count = row.scene_count
     form.speech_style = row.speech_style
     form.rank_metric = row.rank_metric || 'current_points'
+    form.global_title = row.global_title || ''
     form.include_breakdown_on_monday = row.include_breakdown_on_monday
     form.skip_weekends = row.skip_weekends
     form.skip_dates = [...row.skip_dates]
@@ -357,6 +394,7 @@ const openDialog = (row?: Config) => {
     form.scene_count = 3
     form.speech_style = 'professional'
     form.rank_metric = 'current_points'
+    form.global_title = ''
     form.include_breakdown_on_monday = true
     form.skip_weekends = false
     form.skip_dates = []
@@ -371,7 +409,7 @@ const saveConfig = async () => {
   if (!form.name) return ElMessage.warning('请填写配置名称')
   if (!form.crm_group_ids.length) return ElMessage.warning('请选择 CRM 群')
   if (!form.target_local_group_id) return ElMessage.warning('请选择推送目标群')
-  if (!form.must_scene_keys.length) return ElMessage.warning('请选择至少一个必选场景')
+  if (!isGlobalRanking.value && !form.must_scene_keys.length) return ElMessage.warning('请选择至少一个必选场景')
 
   saving.value = true
   try {
@@ -390,6 +428,7 @@ const saveConfig = async () => {
       scene_count: form.scene_count,
       speech_style: form.speech_style,
       rank_metric: form.rank_metric,
+      global_title: form.global_title,
       include_breakdown_on_monday: form.include_breakdown_on_monday,
       skip_weekends: form.skip_weekends,
       skip_dates: form.skip_dates,

@@ -1176,6 +1176,8 @@ def ensure_auto_ranking_config_schema(engine: Engine) -> None:
                     skip_dates_json TEXT,
                     push_hour INTEGER DEFAULT 0,
                     push_minute INTEGER DEFAULT 0,
+                    rank_metric VARCHAR(32) DEFAULT 'current_points',
+                    global_title VARCHAR(128) DEFAULT '',
                     last_run_at DATETIME,
                     last_error TEXT,
                     created_at DATETIME,
@@ -1200,6 +1202,8 @@ def ensure_auto_ranking_config_schema(engine: Engine) -> None:
                     skip_dates_json TEXT DEFAULT '[]',
                     push_hour INTEGER DEFAULT 0,
                     push_minute INTEGER DEFAULT 0,
+                    rank_metric VARCHAR(32) DEFAULT 'current_points',
+                    global_title VARCHAR(128) DEFAULT '',
                     last_run_at DATETIME,
                     last_error TEXT DEFAULT '',
                     created_at DATETIME,
@@ -1217,3 +1221,5 @@ def ensure_auto_ranking_config_schema(engine: Engine) -> None:
                 conn.execute(text("ALTER TABLE auto_ranking_configs ADD COLUMN push_minute INTEGER DEFAULT 0"))
             if "rank_metric" not in cols:
                 conn.execute(text("ALTER TABLE auto_ranking_configs ADD COLUMN rank_metric VARCHAR(32) DEFAULT 'current_points'"))
+            if "global_title" not in cols:
+                conn.execute(text("ALTER TABLE auto_ranking_configs ADD COLUMN global_title VARCHAR(128) DEFAULT ''"))

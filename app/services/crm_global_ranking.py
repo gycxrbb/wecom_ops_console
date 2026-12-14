@@ -14,6 +14,7 @@ from .crm_speech_templates import get_speech
 _log = logging.getLogger(__name__)
 
 _MEDALS = {1: '🥇', 2: '🥈', 3: '🥉'}
+DEFAULT_GLOBAL_RANKING_TITLE = '🏆 首钢减重项目 — 跨群总排行'
 
 
 def generate_global_overview(
@@ -21,8 +22,9 @@ def generate_global_overview(
     crm_group_names: dict[int, str],
     top_n: int = 10,
     speech_style: str = 'professional',
+    title: str | None = None,
 ) -> dict[str, Any] | None:
-    """生成跨群全局排行消息（20 社群 PK + 跨群 TOP10 个人）"""
+    """生成跨群全局排行消息（社群 PK + 跨群 TOP10 个人）"""
     if not crm_group_enabled():
         return None
 
@@ -59,7 +61,7 @@ def generate_global_overview(
     all_members.sort(key=lambda m: float(m.get('current_points', 0) or 0), reverse=True)
     top_members = all_members[:top_n]
 
-    lines = ['🏆 首钢减重项目 — 跨群总排行']
+    lines = [(title or '').strip() or DEFAULT_GLOBAL_RANKING_TITLE]
     lines.append('')
     lines.append(f'👥 覆盖 {len(group_summaries)} 个社群，{len(all_members)} 位活跃成员')
     lines.append('')
@@ -90,6 +92,7 @@ def generate_global_overview(
 
     return {
         'msg_type': 'markdown',
+        'title': lines[0],
         'content_json': {'content': '\n'.join(lines)},
         'group_count': len(group_summaries),
         'member_count': len(all_members),

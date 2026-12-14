@@ -29,5 +29,6 @@ class AutoRankingConfig(Base, TimestampMixinAuto):
     push_hour: Mapped[int] = mapped_column(Integer, default=0)
     push_minute: Mapped[int] = mapped_column(Integer, default=0)
     rank_metric: Mapped[str] = mapped_column(String(32), default='current_points')
+    global_title: Mapped[str] = mapped_column(String(128), default='')
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_error: Mapped[str] = mapped_column(Text, default='')
