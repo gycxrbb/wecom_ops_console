@@ -91,10 +91,10 @@ jobs:
           retention-days: 7
           overwrite: true
       - name: Release summary
-        run: echo "Test deployed successfully. Commit $GITHUB_SHA. Production requires your approval." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "Test deployed successfully. Commit $GITHUB_SHA. Deploying to production automatically." >> "$GITHUB_STEP_SUMMARY"
 
   deploy-production:
-    name: Production - manual approval required
+    name: Deploy production and verify
     needs: deploy-test
     runs-on: ubuntu-24.04
     timeout-minutes: 60
