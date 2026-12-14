@@ -66,3 +66,15 @@ Linux 上还会运行实际 shell 事务测试，使用隔离临时 Git 仓库�
 如连接中断或发布报错，先检查服务器 current.json、Git SHA、实际容器镜像及健康，再决定重试或回退；不要仅凭工作区已更新判断上线成功。
 
 GitHub 官方参考：[环境审批与 Secrets](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)、[环境管理 API](https://docs.github.com/en/rest/deployments/environments)。
+
+## WeCom 专属空间维护
+
+两台均已安装 `wecom-maintenance.service` / `wecom-maintenance.timer`，每日北京时间 **04:20** 执行。发布接收器另外在成功发布后尝试清理旧镜像；清理异常不会把成功发布标成失败。
+
+- `maintenance.py test` 或 `maintenance.py production` 默认预演，只有加 `--apply` 才删除。
+- 通过已审计 ID 和部署记录登记归属。只移除登记的悬空镜像，保留当前版、上一版、任何带标签/仓库摘要或有容器引用的镜像；Docker 拒绝时跳过，不使用强制选项。
+- 接收器持有共享锁；维护要求独占锁，并检查构建和发布锁。线上状态、Git 与部署记录不一致时停止清理。
+- 维护处理已明确登记的历史临时文件、带所属标记的超 48 小时工作目录、超 30 天部署日志。测试归档保留最新两份与当前/上一版，定时清理只处理其余超过 8 天的目录，为 7 天发布描述保留余量。原发布时的归档限额仍保留。
+- 失败构建添加 `--force-rm` 清理自己的中间容器。维护不全局 prune，不清共享构建缓存、数据卷、业务素材或其它项目。
+- 状态：`systemctl list-timers wecom-maintenance.timer`；日志：`journalctl -u wecom-maintenance.service`。暂停用 `systemctl disable --now wecom-maintenance.timer`；等待维护结束后可从 `/var/lib/wecom-deploy/setup-backup/maintenance-20261105/` 恢复接收器和构建/部署入口。只停 timer 仍保留发布后钩子。
+- 更新服务器部署工具时同步 `maintenance.py` 与 `receive.py`，保留服务器的 `maintenance-config.json` 和各环境 `managed-images/` 归属记录。

@@ -69,6 +69,8 @@ def main():
         raise ValueError('Images may only be built on the test host')
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='wecom-release-',dir='/var/tmp') as directory:
+        from maintenance import MARKER
+        (Path(directory)/MARKER).write_text(environment)
         home=Path(__file__).parent
         if action=='build':
             from source_release import unpack_source,check_build_resources
@@ -94,7 +96,18 @@ def main():
 
 if __name__ == '__main__':
     try:
-        main()
+        from maintenance import clean, release_lock, remember
+        environment=sys.argv[1]
+        if environment not in PROJECTS: raise ValueError('Unknown deployment environment')
+        with release_lock():
+            try: remember(environment)
+            except (OSError, ValueError) as exc: print('MAINTENANCE_RECORD_SKIPPED: '+str(exc),file=sys.stderr)
+            try: main()
+            finally:
+                try: remember(environment)
+                except (OSError, ValueError) as exc: print('MAINTENANCE_RECORD_SKIPPED: '+str(exc),file=sys.stderr)
+        try: clean(environment,apply=True,images_only=True)
+        except Exception as exc: print('MAINTENANCE_SKIPPED: '+str(exc),file=sys.stderr)
     except Exception as exc:
         print('DEPLOY_FAILED: ' + str(exc), file=sys.stderr)
         sys.exit(1)

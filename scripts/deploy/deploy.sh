@@ -100,6 +100,6 @@ say "DEPLOY_OK $sha $local_image config=$expected_image"
 while IFS= read -r tag; do
   case "$tag" in
     "$image_tag"|"wecom-ops-console-release:$old_sha") continue ;;
-    wecom-ops-console-release:*) docker image rm "$tag" || true ;;
+    wecom-ops-console-release:*) docker image rm --no-prune "$tag" || true ;;
   esac
 done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' wecom-ops-console-release)
