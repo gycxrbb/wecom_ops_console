@@ -584,6 +584,7 @@ _METRIC_LABELS: dict[str, str] = {
     'week_points': '本周积分榜',
     'month_points': '本月积分榜',
     'custom_month_points': '本月积分榜',
+    'range_points': '时间段积分榜',
 }
 
 

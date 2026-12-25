@@ -37,6 +37,9 @@ class RankingPreviewReq(BaseModel):
     skip_empty_groups: bool = True
     enabled_scenes: list[str] = []
     include_last_week_breakdown: bool = False
+    # rank_metric = 'range_points' 时必填，格式 YYYY-MM-DD（起止当天均计入）
+    range_start: str | None = None
+    range_end: str | None = None
 
 
 class GlobalRankingReq(BaseModel):
@@ -131,6 +134,24 @@ def preview_ranking(req: RankingPreviewReq, request: Request, db: Session = Depe
         req.skip_empty_groups,
     )
 
+    range_start_dt = None
+    range_end_dt = None
+    if req.rank_metric == 'range_points':
+        from datetime import datetime as _dt, timedelta as _td
+        if not req.range_start or not req.range_end:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=422, detail='rank_metric=range_points 时必须提供 range_start 和 range_end')
+        try:
+            range_start_dt = _dt.strptime(req.range_start, '%Y-%m-%d')
+            # 结束日期按整天计入，转换为排他上界
+            range_end_dt = _dt.strptime(req.range_end, '%Y-%m-%d') + _td(days=1)
+        except ValueError:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=422, detail='range_start/range_end 格式必须为 YYYY-MM-DD')
+        if range_end_dt <= range_start_dt:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=422, detail='range_end 不能早于 range_start')
+
     group_name_lookup_started_at = time.perf_counter()
     crm_group_names = crm_group_directory.fetch_crm_group_names(req.crm_group_ids)
     group_name_lookup_ms = int((time.perf_counter() - group_name_lookup_started_at) * 1000)
@@ -145,6 +166,8 @@ def preview_ranking(req: RankingPreviewReq, request: Request, db: Session = Depe
         skip_empty_groups=req.skip_empty_groups,
         enabled_scenes=req.enabled_scenes or None,
         include_last_week_breakdown=req.include_last_week_breakdown,
+        range_start=range_start_dt,
+        range_end=range_end_dt,
     )
     items = preview_result.get('items', [])
     diagnostics = dict(preview_result.get('diagnostics') or {})

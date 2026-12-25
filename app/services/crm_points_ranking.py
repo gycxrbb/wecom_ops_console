@@ -81,6 +81,8 @@ def _generate_group_ranking_message_from_members(
     insights: list[dict] | None = None,
     breakdown_map: dict[int, dict[str, float]] | None = None,
     group_start_time=None,
+    range_start=None,
+    range_end=None,
 ) -> dict[str, Any] | None:
     if not members:
         return None
@@ -96,6 +98,16 @@ def _generate_group_ranking_message_from_members(
             custom_points = fetch_customer_period_points(customer_ids, period_start, period_end)
             for m in members:
                 m['custom_month_points'] = custom_points.get(m['id'], 0.0)
+
+    # 时间段积分排名模式：range_points 已在 preview_ranking_batch 预处理阶段注入
+    is_range = rank_metric == 'range_points'
+    if is_range and range_start and range_end:
+        if not any(m.get('range_points') is not None for m in members):
+            from .crm_points_metrics import fetch_customer_period_points
+            customer_ids = [m['id'] for m in members]
+            range_pts = fetch_customer_period_points(customer_ids, range_start, range_end)
+            for m in members:
+                m['range_points'] = range_pts.get(m['id'], 0.0)
 
     positive_members = [member for member in members if float(member.get(rank_metric, 0) or 0) > 0]
     if not positive_members:
@@ -113,6 +125,7 @@ def _generate_group_ranking_message_from_members(
         'week_points': '本周积分排名',
         'month_points': '本月积分排名',
         'custom_month_points': '本月积分排名',
+        'range_points': '时间段积分排名',
     }
     _metric_label = _metric_labels.get(rank_metric, '')
     _score_labels = {
@@ -120,10 +133,17 @@ def _generate_group_ranking_message_from_members(
         'week_points': '群本周总分',
         'month_points': '群本月总分',
         'custom_month_points': '群本月总分',
+        'range_points': '群时间段总分',
     }
     _score_label = _score_labels.get(rank_metric, '群总分')
     _metric_sum = sum(float(member.get(rank_metric, 0) or 0) for member in positive_members)
     lines = [f'📊 {crm_group_name}{" " + _metric_label if _metric_label else ""}']
+    if is_range and range_start and range_end:
+        from datetime import timedelta as _td
+        # range_end 为排他上界，展示时减一天回到用户选择的结束日期
+        lines.append(
+            f'统计区间: {range_start:%Y-%m-%d} ~ {(range_end - _td(days=1)):%Y-%m-%d}'
+        )
     if include_week_month:
         lines.append(f'{_score_label}: {_metric_sum:.0f}（本周+{group_week:.0f}，本月+{group_month:.0f}）')
     else:
@@ -133,8 +153,8 @@ def _generate_group_ranking_message_from_members(
     lines.append('🏆 成员排行榜:')
 
     for index, member in enumerate(ranked_members, start=1):
-        if is_custom_month:
-            primary_pts = float(member.get('custom_month_points', 0) or 0)
+        if is_custom_month or is_range:
+            primary_pts = float(member.get(rank_metric, 0) or 0)
             total_pts = float(member.get('current_points', 0) or 0)
             lines.append(
                 _format_rank_line(
@@ -202,6 +222,8 @@ def generate_group_ranking_message(
     rank_metric: str = 'current_points',
     include_week_month: bool = True,
     speech_style: str = 'professional',
+    range_start=None,
+    range_end=None,
 ) -> dict[str, Any] | None:
     """为单个 CRM 群组生成积分排行消息
 
@@ -217,6 +239,8 @@ def generate_group_ranking_message(
         rank_metric=rank_metric,
         include_week_month=include_week_month,
         speech_style=speech_style,
+        range_start=range_start,
+        range_end=range_end,
     )
 
 
@@ -230,6 +254,8 @@ def preview_ranking_batch(
     skip_empty_groups: bool = True,
     enabled_scenes: list[str] | None = None,
     include_last_week_breakdown: bool = False,
+    range_start=None,
+    range_end=None,
 ) -> dict[str, Any]:
     """批量预览积分排行消息。
 
@@ -289,6 +315,24 @@ def preview_ranking_batch(
             for gid, cids in group_list:
                 for m in group_members_map[gid].get('members', []):
                     m['custom_month_points'] = pts_map.get(m['id'], 0.0)
+
+    # 时间段积分模式：所有群共享同一时间范围，一次查询注入 range_points
+    if rank_metric == 'range_points' and range_start and range_end:
+        from .crm_points_metrics import fetch_customer_period_points
+        all_cids: list[int] = []
+        for gid in crm_group_ids:
+            group_payload = group_members_map.get(gid)
+            if not group_payload:
+                continue
+            all_cids.extend(m['id'] for m in group_payload.get('members', []))
+        if all_cids:
+            pts_map = fetch_customer_period_points(all_cids, range_start, range_end)
+            for gid in crm_group_ids:
+                group_payload = group_members_map.get(gid)
+                if not group_payload:
+                    continue
+                for m in group_payload.get('members', []):
+                    m['range_points'] = pts_map.get(m['id'], 0.0)
 
     preprocessed: list[tuple[int, str, list[dict], list[dict], Any]] = []  # (gid, name, members, ranked, start_time)
     for gid in crm_group_ids:
@@ -367,6 +411,8 @@ def preview_ranking_batch(
                 insights=bulk_insights_map.get(idx),
                 breakdown_map=breakdown_map if include_last_week_breakdown else None,
                 group_start_time=group_start_time,
+                range_start=range_start,
+                range_end=range_end,
             )
             if msg is None:
                 items.append(_build_skipped_item(gid, group_name, '该群无正积分成员'))

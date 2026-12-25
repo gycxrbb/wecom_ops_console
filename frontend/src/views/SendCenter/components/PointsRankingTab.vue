@@ -27,7 +27,20 @@
             <el-option label="当月积分" value="custom_month_points" />
             <el-option label="当前积分" value="current_points" />
             <el-option label="本周积分" value="week_points" />
+            <el-option label="时间段积分" value="range_points" />
           </el-select>
+          <el-date-picker
+            v-if="config.rankMetric === 'range_points'"
+            v-model="config.rangeDates"
+            type="daterange"
+            size="small"
+            value-format="YYYY-MM-DD"
+            range-separator="至"
+            start-placeholder="开始日期"
+            end-placeholder="结束日期"
+            :clearable="false"
+            style="width: 240px"
+          />
           <label>话术风格</label>
           <el-select v-model="config.speechStyle" size="small" style="width: 120px">
             <el-option label="专业" value="professional" />
@@ -248,6 +261,20 @@ const lastGenerateSummary = ref<null | {
 }>(null)
 let generateTimer: number | null = null
 
+const formatDate = (d: Date) => {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+const defaultRangeDates = (): [string, string] => {
+  const end = new Date()
+  const start = new Date()
+  start.setDate(start.getDate() - 6)
+  return [formatDate(start), formatDate(end)]
+}
+
 const config = ref({
   topNEnabled: false,
   topN: 30,
@@ -257,6 +284,7 @@ const config = ref({
   skipEmptyGroups: true,
   enabledScenes: [] as string[],
   includeLastWeekBreakdown: false,
+  rangeDates: defaultRangeDates() as [string, string],
 })
 
 const insightScenes = ref<Array<{key: string; label: string}>>([])
@@ -370,12 +398,24 @@ const generateRanking = async () => {
   const allIds = [...checkedGroupIds.value]
   if (allIds.length === 0) return
 
+  if (config.value.rankMetric === 'range_points') {
+    const dates = config.value.rangeDates
+    if (!dates || dates.length !== 2 || !dates[0] || !dates[1]) {
+      ElMessage.warning('请先选择统计时间段的开始和结束日期')
+      return
+    }
+  }
+
   generating.value = true
   startGenerateProgress(allIds.length)
   lastGenerateDiagnostics.value = null
   lastGenerateSummary.value = null
 
-  const reqConfig = { rank_metric: config.value.rankMetric, speech_style: config.value.speechStyle, include_week_month: config.value.includeWeekMonth, skip_empty_groups: config.value.skipEmptyGroups, top_n: config.value.topNEnabled ? config.value.topN : 9999, enabled_scenes: config.value.enabledScenes, include_last_week_breakdown: config.value.includeLastWeekBreakdown }
+  const reqConfig: Record<string, any> = { rank_metric: config.value.rankMetric, speech_style: config.value.speechStyle, include_week_month: config.value.includeWeekMonth, skip_empty_groups: config.value.skipEmptyGroups, top_n: config.value.topNEnabled ? config.value.topN : 9999, enabled_scenes: config.value.enabledScenes, include_last_week_breakdown: config.value.includeLastWeekBreakdown }
+  if (config.value.rankMetric === 'range_points') {
+    reqConfig.range_start = config.value.rangeDates[0]
+    reqConfig.range_end = config.value.rangeDates[1]
+  }
 
   try {
     const res: any = await request.post('/v1/crm-points/preview-ranking', {
